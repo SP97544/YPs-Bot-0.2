@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>AI Website Builder (Voice)</title>
+
+<script src="https://cdn.tailwindcss.com"></script>
+
+<style>
+body {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+</style>
+</head>
+
+<body class="bg-gray-900 text-white">
+
+<script>
+/* ================= SYSTEM PROMPT ================= */
+const SYSTEM_PROMPT =
+"You are a web developer. Understand Hindi, English, and Hinglish. Output ONLY raw HTML code. No explanation. No markdown.";
+</script>
+
+<div class="flex flex-1 overflow-hidden">
+
+<!-- SIDEBAR -->
+<aside class="w-64 bg-gray-800 flex flex-col">
+
+<div class="p-3">
+<button id="newProjectBtn" class="w-full bg-blue-600 py-2 rounded font-semibold">
++ New Project
+</button>
+</div>
+
+<div id="projectList" class="flex-1 overflow-y-auto px-2 space-y-2"></div>
+
+<div class="p-3 border-t border-gray-700">
+<button id="openSettings" class="w-full text-xl">⚙️</button>
+</div>
+</aside>
+
+<!-- MAIN -->
+<div class="flex flex-col flex-1 overflow-hidden">
+
+<header class="h-12 bg-gray-800 flex items-center justify-between px-4 border-b border-gray-700">
+<div>🔴 🟡 🟢</div>
+<div class="space-x-2">
+<button id="previewBtn" class="px-3 py-1 bg-gray-700 rounded">Preview</button>
+<button id="codeBtn" class="px-3 py-1 bg-gray-700 rounded">Code</button>
+</div>
+<button id="downloadBtn" class="px-3 py-1 bg-green-600 rounded">Download</button>
+</header>
+
+<main class="flex-1 flex overflow-hidden">
+
+<div class="flex-1 flex flex-col overflow-hidden">
+
+<div id="chatArea" class="flex-1 overflow-y-auto p-4 space-y-3"></div>
+
+<!-- FOOTER -->
+<div class="p-3 border-t border-gray-700 flex gap-2 flex-shrink-0">
+<textarea id="userInput" rows="2"
+class="flex-1 bg-gray-800 p-2 rounded resize-none"
+placeholder="Bol kar ya likh kar website batao..."></textarea>
+
+<button id="micBtn" class="bg-purple-600 px-3 rounded">🎤</button>
+<button id="sendBtn" class="bg-blue-600 px-4 rounded">Send</button>
+</div>
+
+</div>
+
+<div id="outputPanel" class="w-1/2 border-l border-gray-700 bg-black hidden">
+<iframe id="previewFrame" class="w-full h-full hidden"></iframe>
+<textarea id="codeArea" class="w-full h-full bg-black text-green-400 p-3 hidden resize-none"></textarea>
+</div>
+
+</main>
+</div>
+</div>
+
+<!-- SETTINGS -->
+<div id="settingsModal" class="fixed inset-0 bg-black/60 hidden items-center justify-center">
+<div class="bg-gray-800 p-6 rounded w-96 space-y-4">
+
+<h2 class="text-xl">Settings</h2>
+
+<input id="apiUrlInput" class="w-full bg-gray-700 p-2 rounded"
+value="https://openrouter.ai/api/v1/chat/completions"/>
+
+<input id="apiKeyInput" type="password" class="w-full bg-gray-700 p-2 rounded"
+placeholder="OpenRouter API Key"/>
+
+<input id="modelInput" class="w-full bg-gray-700 p-2 rounded"
+value="deepseek/deepseek-r1:free"/>
+
+<div class="flex justify-end gap-2">
+<button id="closeSettings" class="px-3 py-1 bg-gray-600 rounded">Cancel</button>
+<button id="saveSettings" class="px-3 py-1 bg-blue-600 rounded">Save</button>
+</div>
+
+</div>
+</div>
+
+<script>
+/* ================= STATE ================= */
+let state = {
+apiUrl: "https://openrouter.ai/api/v1/chat/completions",
+apiKey: "",
+model: "deepseek/deepseek-r1:free",
+projects: [],
+currentId: null
+};
+
+/* ================= STORAGE ================= */
+function saveState(){ localStorage.setItem("aiVoiceBuilder", JSON.stringify(state)); }
+function loadState(){ const d = localStorage.getItem("aiVoiceBuilder"); if(d) state = JSON.parse(d); }
+
+/* ================= PROJECT ================= */
+function newProject(){
+const id = Date.now();
+state.projects.unshift({id,name:"Project "+state.projects.length,messages:[],html:""});
+state.currentId=id; saveState(); renderProjects(); renderChat();
+}
+
+function getProj(){ return state.projects.find(p=>p.id===state.currentId); }
+
+/* ================= UI ================= */
+const chatArea = document.getElementById("chatArea");
+const projectList = document.getElementById("projectList");
+const previewFrame = document.getElementById("previewFrame");
+const codeArea = document.getElementById("codeArea");
+
+function renderProjects(){
+projectList.innerHTML="";
+state.projects.forEach(p=>{
+const b=document.createElement("button");
+b.textContent=p.name;
+b.className="w-full text-left p-2 rounded hover:bg-gray-700";
+b.onclick=()=>{state.currentId=p.id; renderChat(); updateOutput();};
+projectList.appendChild(b);
+});
+}
+
+function renderChat(){
+chatArea.innerHTML="";
+const p=getProj(); if(!p) return;
+p.messages.forEach(m=>{
+const d=document.createElement("div");
+d.className=m.role==="user"?"text-right":"text-left text-green-400";
+d.innerHTML=`<div class="inline-block bg-gray-800 p-2 rounded">${m.content}</div>`;
+chatArea.appendChild(d);
+});
+chatArea.scrollTop=chatArea.scrollHeight;
+}
+
+function updateOutput(){
+const p=getProj(); if(!p) return;
+previewFrame.srcdoc=p.html;
+codeArea.value=p.html;
+}
+
+/* ================= API ================= */
+async function sendMessage(text){
+const p=getProj(); if(!p) return;
+p.messages.push({role:"user",content:text});
+renderChat(); saveState();
+
+const res = await fetch(state.apiUrl,{
+method:"POST",
+headers:{
+"Content-Type":"application/json",
+"Authorization":"Bearer "+state.apiKey
+},
+body:JSON.stringify({
+model:state.model,
+messages:[{role:"system",content:SYSTEM_PROMPT},...p.messages]
+})
+});
+
+const raw = await res.text();
+if(!res.ok){ alert("API Error: "+raw); return; }
+const data = JSON.parse(raw);
+
+const aiText = data.choices[0].message.content;
+p.messages.push({role:"assistant",content:aiText});
+p.html = aiText;
+
+speak(aiText);
+saveState(); renderChat(); updateOutput();
+}
+
+/* ================= VOICE ================= */
+let recognition;
+if("webkitSpeechRecognition" in window){
+recognition = new webkitSpeechRecognition();
+recognition.lang="hi-IN";
+recognition.onresult=e=>{
+const text=e.results[0][0].transcript;
+document.getElementById("userInput").value=text;
+sendMessage(text);
+};
+}
+
+function speak(text){
+const u=new SpeechSynthesisUtterance(text);
+u.lang=/[अ-ह]/.test(text)?"hi-IN":"en-IN";
+speechSynthesis.speak(u);
+}
+
+document.getElementById("micBtn").onclick=()=>{ if(recognition) recognition.start(); };
+
+/* ================= EVENTS ================= */
+document.getElementById("sendBtn").onclick=()=>{
+const i=document.getElementById("userInput");
+if(i.value.trim()){ sendMessage(i.value.trim()); i.value=""; }
+};
+
+document.getElementById("newProjectBtn").onclick=newProject;
+
+document.getElementById("previewBtn").onclick=()=>{
+document.getElementById("outputPanel").classList.remove("hidden");
+previewFrame.classList.remove("hidden");
+codeArea.classList.add("hidden");
+};
+
+document.getElementById("codeBtn").onclick=()=>{
+document.getElementById("outputPanel").classList.remove("hidden");
+previewFrame.classList.add("hidden");
+codeArea.classList.remove("hidden");
+};
+
+document.getElementById("downloadBtn").onclick=()=>{
+const p=getProj(); if(!p||!p.html) return;
+const a=document.createElement("a");
+a.href=URL.createObjectURL(new Blob([p.html],{type:"text/html"}));
+a.download="index.html"; a.click();
+};
+
+/* ================= SETTINGS ================= */
+const modal=document.getElementById("settingsModal");
+document.getElementById("openSettings").onclick=()=>modal.classList.remove("hidden");
+document.getElementById("closeSettings").onclick=()=>modal.classList.add("hidden");
+document.getElementById("saveSettings").onclick=()=>{
+state.apiUrl=apiUrlInput.value;
+state.apiKey=apiKeyInput.value;
+state.model=modelInput.value;
+saveState(); modal.classList.add("hidden");
+};
+
+/* ================= INIT ================= */
+loadState();
+if(state.projects.length===0) newProject();
+renderProjects(); renderChat(); updateOutput();
+</script>
+
+</body>
+</html>
